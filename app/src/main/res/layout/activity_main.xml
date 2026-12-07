@@ -32,17 +32,27 @@
                     android:layout_height="wrap_content"
                     android:text="@string/app_name"
                     android:textColor="@color/text_primary"
-                    android:textSize="26sp"
+                    android:textSize="24sp"
                     android:textStyle="bold" />
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="@string/subtitle_text"
+                    android:text="تحميل ونشر تلقائي مباشر على قنواتك"
                     android:textColor="@color/text_secondary"
-                    android:textSize="13sp" />
+                    android:textSize="12sp" />
             </LinearLayout>
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnAccounts"
+                style="@style/Widget.Material3.Button.TonalButton"
+                android:layout_width="wrap_content"
+                android:layout_height="40dp"
+                android:layout_marginEnd="6dp"
+                android:text="حساباتي"
+                android:textSize="12sp"
+                app:cornerRadius="10dp" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnSettings"
@@ -51,10 +61,79 @@
                 android:layout_height="40dp"
                 android:text="@string/btn_settings"
                 android:textColor="@color/accent_primary"
-                android:textSize="13sp"
-                app:cornerRadius="12dp"
+                android:textSize="12sp"
+                app:cornerRadius="10dp"
                 app:strokeColor="@color/border_subtle" />
         </LinearLayout>
+
+        <!-- Auto-Publish Target Platforms Card -->
+        <com.google.android.material.card.MaterialCardView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            app:cardBackgroundColor="@color/surface_card"
+            app:cardCornerRadius="16dp"
+            app:strokeColor="@color/border_subtle"
+            app:strokeWidth="1dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="12dp">
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/switchAutoPublish"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="نشر تلقائي فور مشاركة أي مقطع للتطبيق"
+                    android:textColor="@color/text_primary"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.checkbox.MaterialCheckBox
+                        android:id="@+id/cbYouTube"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="يوتيوب"
+                        android:textColor="@color/text_primary"
+                        android:textSize="12sp" />
+
+                    <com.google.android.material.checkbox.MaterialCheckBox
+                        android:id="@+id/cbInstagram"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="إنستغرام"
+                        android:textColor="@color/text_primary"
+                        android:textSize="12sp" />
+
+                    <com.google.android.material.checkbox.MaterialCheckBox
+                        android:id="@+id/cbTikTok"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="تيك توك"
+                        android:textColor="@color/text_primary"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/tvAccountsSummary"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="11sp" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
 
         <!-- URL Input Card -->
         <com.google.android.material.card.MaterialCardView
@@ -116,13 +195,13 @@
                     android:layout_width="match_parent"
                     android:layout_height="50dp"
                     android:layout_marginTop="10dp"
-                    android:text="@string/btn_download"
+                    android:text="تحميل ونشر المقطع"
                     android:textSize="15sp"
                     android:textStyle="bold"
                     app:backgroundTint="@color/accent_primary"
                     app:cornerRadius="12dp" />
 
-                <!-- Progress Section -->
+                <!-- Progress & Live Status Section -->
                 <LinearLayout
                     android:id="@+id/layoutProgress"
                     android:layout_width="match_parent"
@@ -148,6 +227,17 @@
                         app:indicatorColor="@color/accent_primary"
                         app:trackColor="@color/surface_elevated"
                         app:trackCornerRadius="4dp" />
+
+                    <TextView
+                        android:id="@+id/tvAutoPublishLog"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:background="@color/surface_elevated"
+                        android:padding="10dp"
+                        android:textColor="@color/text_primary"
+                        android:textSize="12sp"
+                        android:visibility="gone" />
                 </LinearLayout>
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
@@ -157,7 +247,7 @@
             android:id="@+id/cardPublish"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
+            android:layout_marginTop="14dp"
             android:visibility="gone"
             app:cardBackgroundColor="@color/surface_card"
             app:cardCornerRadius="16dp"
@@ -178,8 +268,8 @@
 
                     <ImageView
                         android:id="@+id/ivThumb"
-                        android:layout_width="76dp"
-                        android:layout_height="110dp"
+                        android:layout_width="72dp"
+                        android:layout_height="104dp"
                         android:background="@color/surface_elevated"
                         android:contentDescription="Video preview"
                         android:scaleType="centerCrop" />
@@ -224,7 +314,7 @@
                     style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
+                    android:layout_marginTop="10dp"
                     android:hint="@string/caption_hint"
                     app:boxCornerRadiusBottomEnd="12dp"
                     app:boxCornerRadiusBottomStart="12dp"
@@ -253,55 +343,85 @@
                     android:textColor="@color/accent_primary"
                     android:textSize="13sp" />
 
-                <!-- Publish Platform Buttons -->
+                <!-- Direct Auto-Publish Button -->
                 <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnPublishTikTok"
+                    android:id="@+id/btnAutoPublishNow"
                     android:layout_width="match_parent"
                     android:layout_height="52dp"
-                    android:layout_marginTop="4dp"
-                    android:text="@string/btn_tiktok"
+                    android:text="نشر تلقائي الآن على المنصات المختارة"
                     android:textColor="#FFFFFF"
                     android:textSize="15sp"
                     android:textStyle="bold"
-                    app:backgroundTint="@color/tiktok_bg"
-                    app:cornerRadius="12dp"
-                    app:strokeColor="@color/tiktok_stroke"
-                    app:strokeWidth="1.5dp" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnPublishInstagram"
-                    android:layout_width="match_parent"
-                    android:layout_height="52dp"
-                    android:layout_marginTop="8dp"
-                    android:text="@string/btn_instagram"
-                    android:textColor="#FFFFFF"
-                    android:textSize="15sp"
-                    android:textStyle="bold"
-                    app:backgroundTint="@color/instagram_bg"
+                    app:backgroundTint="@color/accent_success"
                     app:cornerRadius="12dp" />
 
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnPublishYouTube"
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:layout_marginBottom="4dp"
+                    android:text="أو نشر يدوي سريع عبر التطبيقات:"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="12sp" />
+
+                <!-- Manual Publish Fallback Buttons -->
+                <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="52dp"
-                    android:layout_marginTop="8dp"
-                    android:text="@string/btn_youtube"
-                    android:textColor="#FFFFFF"
-                    android:textSize="15sp"
-                    android:textStyle="bold"
-                    app:backgroundTint="@color/youtube_bg"
-                    app:cornerRadius="12dp" />
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnPublishTikTok"
+                        android:layout_width="0dp"
+                        android:layout_height="46dp"
+                        android:layout_marginEnd="4dp"
+                        android:layout_weight="1"
+                        android:text="تيك توك"
+                        android:textColor="#FFFFFF"
+                        android:textSize="12sp"
+                        android:textStyle="bold"
+                        app:backgroundTint="@color/tiktok_bg"
+                        app:cornerRadius="10dp"
+                        app:strokeColor="@color/tiktok_stroke"
+                        app:strokeWidth="1dp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnPublishInstagram"
+                        android:layout_width="0dp"
+                        android:layout_height="46dp"
+                        android:layout_marginHorizontal="4dp"
+                        android:layout_weight="1"
+                        android:text="إنستغرام"
+                        android:textColor="#FFFFFF"
+                        android:textSize="12sp"
+                        android:textStyle="bold"
+                        app:backgroundTint="@color/instagram_bg"
+                        app:cornerRadius="10dp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnPublishYouTube"
+                        android:layout_width="0dp"
+                        android:layout_height="46dp"
+                        android:layout_marginStart="4dp"
+                        android:layout_weight="1"
+                        android:text="يوتيوب"
+                        android:textColor="#FFFFFF"
+                        android:textSize="12sp"
+                        android:textStyle="bold"
+                        app:backgroundTint="@color/youtube_bg"
+                        app:cornerRadius="10dp" />
+                </LinearLayout>
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnShareOther"
                     style="@style/Widget.Material3.Button.OutlinedButton"
                     android:layout_width="match_parent"
-                    android:layout_height="46dp"
+                    android:layout_height="42dp"
                     android:layout_marginTop="8dp"
                     android:text="@string/btn_share_other"
                     android:textColor="@color/text_primary"
-                    android:textSize="14sp"
-                    app:cornerRadius="12dp"
+                    android:textSize="13sp"
+                    app:cornerRadius="10dp"
                     app:strokeColor="@color/border_subtle" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>

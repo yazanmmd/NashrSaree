@@ -19,11 +19,11 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.FileProvider
 import androidx.lifecycle.lifecycleScope
 import com.clipshare.app.databinding.ActivityMainBinding
+import com.clipshare.app.databinding.DialogAccountsBinding
 import com.clipshare.app.databinding.DialogSettingsBinding
 import com.clipshare.app.databinding.ItemClipBinding
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.yausername.youtubedl_android.YoutubeDL
-import com.yausername.youtubedl_android.YoutubeDLRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -36,6 +36,7 @@ import java.util.Locale
 class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
+    private lateinit var store: AccountsStore
     private var currentVideoFile: File? = null
     private var isBusy = false
 
@@ -45,8 +46,11 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        store = AccountsStore(this)
 
+        setupAutoPublishControls()
         setupButtons()
+        refreshAccountsSummary()
         refreshHistory()
         handleIncomingIntent(intent)
     }
@@ -57,7 +61,42 @@ class MainActivity : AppCompatActivity() {
         handleIncomingIntent(intent)
     }
 
+    private fun setupAutoPublishControls() {
+        binding.switchAutoPublish.isChecked = store.autoPublishOnShare
+        binding.cbYouTube.isChecked = store.targetYouTube
+        binding.cbInstagram.isChecked = store.targetInstagram
+        binding.cbTikTok.isChecked = store.targetTikTok
+
+        binding.switchAutoPublish.setOnCheckedChangeListener { _, checked ->
+            store.autoPublishOnShare = checked
+        }
+        binding.cbYouTube.setOnCheckedChangeListener { _, checked ->
+            store.targetYouTube = checked
+        }
+        binding.cbInstagram.setOnCheckedChangeListener { _, checked ->
+            store.targetInstagram = checked
+        }
+        binding.cbTikTok.setOnCheckedChangeListener { _, checked ->
+            store.targetTikTok = checked
+        }
+    }
+
+    private fun refreshAccountsSummary() {
+        val yt = if (store.isYouTubeConfigured()) "يوتيوب ✓" else "يوتيوب ✗"
+        val ig = if (store.isInstagramConfigured()) "إنستغرام ✓" else "إنستغرام ✗"
+        val tt = if (store.isTikTokConfigured()) "تيك توك ✓" else "تيك توك ✗"
+        binding.tvAccountsSummary.text = "حالة الربط التلقائي:  $yt   |   $ig   |   $tt"
+    }
+
     private fun setupButtons() {
+        binding.btnAccounts.setOnClickListener {
+            showAccountsSheet()
+        }
+
+        binding.btnSettings.setOnClickListener {
+            showSettingsSheet()
+        }
+
         binding.btnPaste.setOnClickListener {
             val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             val text = clipboard.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
@@ -78,11 +117,17 @@ class MainActivity : AppCompatActivity() {
                 toast("الرجاء إدخال رابط صحيح")
                 return@setOnClickListener
             }
-            startDownload(url)
+            startDownloadAndMaybePublish(url, triggerAutoPublish = store.autoPublishOnShare)
         }
 
-        binding.btnSettings.setOnClickListener {
-            showSettingsSheet()
+        binding.btnAutoPublishNow.setOnClickListener {
+            val file = currentVideoFile
+            if (file == null || !file.exists()) {
+                toast("لا يوجد مقطع محمّل حالياً")
+                return@setOnClickListener
+            }
+            val caption = binding.etCaption.text?.toString().orEmpty()
+            runAutoPublishFlow(file, caption)
         }
 
         binding.btnCopyCaption.setOnClickListener {
@@ -90,21 +135,21 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.btnPublishTikTok.setOnClickListener {
-            publishToPlatform(
+            publishManuallyToApp(
                 platformName = "تيك توك",
                 packageCandidates = listOf("com.zhiliaoapp.musically", "com.ss.android.ugc.trill")
             )
         }
 
         binding.btnPublishInstagram.setOnClickListener {
-            publishToPlatform(
+            publishManuallyToApp(
                 platformName = "إنستغرام",
                 packageCandidates = listOf("com.instagram.android")
             )
         }
 
         binding.btnPublishYouTube.setOnClickListener {
-            publishToPlatform(
+            publishManuallyToApp(
                 platformName = "يوتيوب",
                 packageCandidates = listOf("com.google.android.youtube")
             )
@@ -121,7 +166,7 @@ class MainActivity : AppCompatActivity() {
             val url = extractUrl(sharedText)
             if (url != null) {
                 binding.etUrl.setText(url)
-                startDownload(url)
+                startDownloadAndMaybePublish(url, triggerAutoPublish = store.autoPublishOnShare)
             } else if (sharedText.isNotBlank()) {
                 binding.etUrl.setText(sharedText)
                 toast("لم يتم العثور على رابط صالح في النص المشارك")
@@ -140,15 +185,16 @@ class MainActivity : AppCompatActivity() {
         return dir
     }
 
-    private fun startDownload(url: String) {
+    private fun startDownloadAndMaybePublish(url: String, triggerAutoPublish: Boolean) {
         if (isBusy) {
-            toast("يوجد تحميل قيد التنفيذ حالياً...")
+            toast("يوجد عملية قيد التنفيذ حالياً...")
             return
         }
 
         isBusy = true
         binding.btnDownload.isEnabled = false
         binding.layoutProgress.visibility = View.VISIBLE
+        binding.tvAutoPublishLog.visibility = View.GONE
         binding.progressBar.isIndeterminate = true
         binding.tvStatus.text = "جاري تجهيز محرك التحميل..."
 
@@ -160,92 +206,196 @@ class MainActivity : AppCompatActivity() {
                     throw initResult.exceptionOrNull() ?: IllegalStateException("تعذر تشغيل محرك التحميل")
                 }
 
-                withContext(Dispatchers.Main) {
-                    binding.tvStatus.text = "جاري جلب معلومات المقطع..."
-                }
-
-                // Fetch title/description (best-effort)
-                var videoTitle = ""
-                var videoDesc = ""
-                withContext(Dispatchers.IO) {
-                    try {
-                        val info = YoutubeDL.getInstance().getInfo(url)
-                        videoTitle = info.title.orEmpty().trim()
-                        videoDesc = info.description.orEmpty().trim()
-                    } catch (_: Exception) {
-                        // Continue with download even if metadata call fails
-                    }
-                }
-
                 val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
                 val clipsDir = getClipsDir()
                 val baseName = "clip_$timestamp"
-                val outputTemplate = File(clipsDir, "$baseName.%(ext)s").absolutePath
 
-                val request = YoutubeDLRequest(url).apply {
-                    addOption("-f", "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best")
-                    addOption("--merge-output-format", "mp4")
-                    addOption("--no-playlist")
-                    addOption("--no-mtime")
-                    addOption("-o", outputTemplate)
+                val result = VideoDownloader.downloadVideo(
+                    context = applicationContext,
+                    rawUrl = url,
+                    outputDir = clipsDir,
+                    baseName = baseName
+                ) { statusText, progress ->
+                    binding.tvStatus.text = statusText
+                    if (progress != null) {
+                        binding.progressBar.isIndeterminate = false
+                        binding.progressBar.progress = progress
+                    } else {
+                        binding.progressBar.isIndeterminate = true
+                    }
                 }
 
-                withContext(Dispatchers.Main) {
-                    binding.tvStatus.text = "جاري تحميل المقطع بدون علامة مائية..."
-                }
-
+                // Save a copy to the public Gallery (Movies/ClipShare)
                 withContext(Dispatchers.IO) {
-                    YoutubeDL.getInstance().execute(request) { progress, etaInSeconds, _ ->
-                        runOnUiThread {
-                            if (progress >= 0f) {
-                                binding.progressBar.isIndeterminate = false
-                                binding.progressBar.progress = progress.toInt().coerceIn(0, 100)
-                                val etaText = if (etaInSeconds > 0) " (${etaInSeconds}ث)" else ""
-                                binding.tvStatus.text = "جاري التحميل: ${progress.toInt()}%$etaText"
+                    saveCopyToGallery(result.file)
+                }
+
+                // Build clean caption + default hashtags
+                val caption = buildString {
+                    if (result.title.isNotBlank()) append(result.title)
+                    if (result.description.isNotBlank() && result.description != result.title) {
+                        if (isNotEmpty()) append("\n\n")
+                        append(result.description.take(280))
+                    }
+                    if (store.defaultHashtags.isNotBlank()) {
+                        if (isNotEmpty()) append("\n\n")
+                        append(store.defaultHashtags)
+                    }
+                }
+
+                if (caption.isNotBlank()) {
+                    File(clipsDir, "${result.file.nameWithoutExtension}.txt").writeText(caption)
+                }
+
+                showActiveClip(result.file, caption)
+                refreshHistory()
+
+                // Auto-publish immediately if enabled and at least one selected platform is configured
+                val hasConfiguredTarget =
+                    (store.targetYouTube && store.isYouTubeConfigured()) ||
+                    (store.targetInstagram && store.isInstagramConfigured()) ||
+                    (store.targetTikTok && store.isTikTokConfigured())
+
+                if (triggerAutoPublish && hasConfiguredTarget) {
+                    isBusy = false
+                    binding.btnDownload.isEnabled = true
+                    runAutoPublishFlow(result.file, caption)
+                    return@launch
+                } else if (triggerAutoPublish && !hasConfiguredTarget) {
+                    binding.tvStatus.text = "تم التحميل ✓ — لتمكين النشر التلقائي اربط حساباتك من زر (حساباتي)"
+                    toast("تم التحميل! اربط حساباتك من (حساباتي) للنشر التلقائي")
+                } else {
+                    binding.layoutProgress.visibility = View.GONE
+                    toast("تم تحميل المقطع بنجاح!")
+                }
+            } catch (e: Exception) {
+                binding.progressBar.isIndeterminate = false
+                binding.tvStatus.text = e.localizedMessage ?: "تعذر تحميل الرابط"
+                toast("فشل التحميل — راجع الرسالة الظاهرة")
+            } finally {
+                isBusy = false
+                binding.btnDownload.isEnabled = true
+            }
+        }
+    }
+
+    private fun runAutoPublishFlow(videoFile: File, caption: String) {
+        if (isBusy) {
+            toast("يوجد عملية قيد التنفيذ حالياً...")
+            return
+        }
+
+        val targets = mutableListOf<String>()
+        if (store.targetYouTube) targets.add("youtube")
+        if (store.targetInstagram) targets.add("instagram")
+        if (store.targetTikTok) targets.add("tiktok")
+
+        if (targets.isEmpty()) {
+            toast("اختر منصة واحدة على الأقل للنشر")
+            return
+        }
+
+        isBusy = true
+        binding.btnDownload.isEnabled = false
+        binding.btnAutoPublishNow.isEnabled = false
+        binding.layoutProgress.visibility = View.VISIBLE
+        binding.progressBar.isIndeterminate = true
+        binding.tvAutoPublishLog.visibility = View.VISIBLE
+        val logLines = mutableListOf<String>()
+
+        fun appendLog(line: String) {
+            logLines.add(line)
+            binding.tvAutoPublishLog.text = logLines.joinToString("\n")
+        }
+
+        lifecycleScope.launch {
+            try {
+                for (platform in targets) {
+                    when (platform) {
+                        "youtube" -> {
+                            try {
+                                val res = DirectPublisher.publishToYouTube(store, videoFile, caption) {
+                                    binding.tvStatus.text = it
+                                }
+                                appendLog("• $res")
+                            } catch (e: Exception) {
+                                appendLog("• يوتيوب ✗: ${e.localizedMessage}")
+                            }
+                        }
+                        "instagram" -> {
+                            try {
+                                val res = DirectPublisher.publishToInstagram(store, videoFile, caption) {
+                                    binding.tvStatus.text = it
+                                }
+                                appendLog("• $res")
+                            } catch (e: Exception) {
+                                appendLog("• إنستغرام ✗: ${e.localizedMessage}")
+                            }
+                        }
+                        "tiktok" -> {
+                            try {
+                                val res = DirectPublisher.publishToTikTok(store, videoFile, caption) {
+                                    binding.tvStatus.text = it
+                                }
+                                appendLog("• $res")
+                            } catch (e: Exception) {
+                                appendLog("• تيك توك ✗: ${e.localizedMessage}")
                             }
                         }
                     }
                 }
-
-                val downloadedFile = clipsDir.listFiles()
-                    ?.filter { it.name.startsWith(baseName) && it.isFile && it.length() > 0 }
-                    ?.maxByOrNull { it.lastModified() }
-                    ?: throw IllegalStateException("اكتمل الأمر لكن لم يتم العثور على ملف الفيديو")
-
-                // Save a copy to the public Gallery (Movies/ClipShare)
-                withContext(Dispatchers.IO) {
-                    saveCopyToGallery(downloadedFile)
-                }
-
-                // Build a clean default caption
-                val caption = buildString {
-                    if (videoTitle.isNotBlank()) append(videoTitle)
-                    if (videoDesc.isNotBlank() && videoDesc != videoTitle) {
-                        if (isNotEmpty()) append("\n\n")
-                        append(videoDesc.take(300))
-                    }
-                }
-
-                // Save caption alongside clip so history restores it too
-                if (caption.isNotBlank()) {
-                    File(clipsDir, "${downloadedFile.nameWithoutExtension}.txt").writeText(caption)
-                }
-
-                showActiveClip(downloadedFile, caption)
-                refreshHistory()
-                toast("تم تحميل المقطع وحفظه بنجاح!")
-            } catch (e: Exception) {
-                binding.tvStatus.text = "حدث خطأ: ${e.localizedMessage ?: "تعذر تحميل الرابط"}"
-                toast("فشل التحميل — جرّب الضغط على (تحديث المحرك) ثم أعد المحاولة")
+                binding.tvStatus.text = "اكتملت عملية النشر التلقائي"
+                toast("انتهت عملية النشر — راجع النتيجة")
             } finally {
                 isBusy = false
                 binding.btnDownload.isEnabled = true
+                binding.btnAutoPublishNow.isEnabled = true
                 binding.progressBar.isIndeterminate = false
-                if (currentVideoFile != null) {
-                    binding.layoutProgress.visibility = View.GONE
-                }
+                binding.progressBar.progress = 100
             }
         }
+    }
+
+    private fun showAccountsSheet() {
+        val dialog = BottomSheetDialog(this)
+        val ab = DialogAccountsBinding.inflate(layoutInflater)
+        dialog.setContentView(ab.root)
+
+        ab.etDefaultHashtags.setText(store.defaultHashtags)
+        ab.etYtClientId.setText(store.ytClientId)
+        ab.etYtClientSecret.setText(store.ytClientSecret)
+        ab.etYtRefreshToken.setText(store.ytRefreshToken)
+
+        ab.etIgAccountId.setText(store.igAccountId)
+        ab.etIgAccessToken.setText(store.igAccessToken)
+
+        ab.etTtAccessToken.setText(store.ttAccessToken)
+        ab.etTtClientKey.setText(store.ttClientKey)
+        ab.etTtClientSecret.setText(store.ttClientSecret)
+        ab.etTtRefreshToken.setText(store.ttRefreshToken)
+        ab.switchTtDirectPost.isChecked = store.ttDirectPost
+
+        ab.btnSaveAccounts.setOnClickListener {
+            store.defaultHashtags = ab.etDefaultHashtags.text?.toString().orEmpty()
+            store.ytClientId = ab.etYtClientId.text?.toString().orEmpty()
+            store.ytClientSecret = ab.etYtClientSecret.text?.toString().orEmpty()
+            store.ytRefreshToken = ab.etYtRefreshToken.text?.toString().orEmpty()
+
+            store.igAccountId = ab.etIgAccountId.text?.toString().orEmpty()
+            store.igAccessToken = ab.etIgAccessToken.text?.toString().orEmpty()
+
+            store.ttAccessToken = ab.etTtAccessToken.text?.toString().orEmpty()
+            store.ttClientKey = ab.etTtClientKey.text?.toString().orEmpty()
+            store.ttClientSecret = ab.etTtClientSecret.text?.toString().orEmpty()
+            store.ttRefreshToken = ab.etTtRefreshToken.text?.toString().orEmpty()
+            store.ttDirectPost = ab.switchTtDirectPost.isChecked
+
+            refreshAccountsSummary()
+            toast("تم حفظ إعدادات الحسابات بنجاح ✓")
+            dialog.dismiss()
+        }
+
+        dialog.show()
     }
 
     private fun showSettingsSheet() {
@@ -254,6 +404,15 @@ class MainActivity : AppCompatActivity() {
         dialog.setContentView(sheetBinding.root)
 
         sheetBinding.tvCurrentVersion.text = "الإصدار الحالي: v${BuildConfig.VERSION_NAME}"
+
+        if (VideoDownloader.hasInstagramCookies(this)) {
+            sheetBinding.tvIgCookieStatus.text = "تم تسجيل الدخول لإنستغرام ✓ — التحميل مفعّل بالكامل"
+        }
+
+        sheetBinding.btnIgLogin.setOnClickListener {
+            dialog.dismiss()
+            startActivity(Intent(this, InstagramLoginActivity::class.java))
+        }
 
         var latestRelease: ReleaseInfo? = null
 
@@ -392,7 +551,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun publishToPlatform(platformName: String, packageCandidates: List<String>) {
+    private fun publishManuallyToApp(platformName: String, packageCandidates: List<String>) {
         val file = currentVideoFile
         if (file == null || !file.exists()) {
             toast("لا يوجد مقطع محمّل حالياً")
@@ -540,7 +699,6 @@ class MainActivity : AppCompatActivity() {
             values.put(MediaStore.Video.Media.IS_PENDING, 0)
             contentResolver.update(uri, values, null, null)
         } catch (_: Exception) {
-            // Non-critical: file is still stored in app external movies directory
         }
     }
 
