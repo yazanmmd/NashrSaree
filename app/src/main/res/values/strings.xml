@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">نشر سريع</string>
+    <string name="share_to_app_label">تحميل ونشر المقطع</string>
+    <string name="subtitle_text">شارك أي مقطع من تيك توك أو إنستغرام أو يوتيوب لتحميله ونشره بسرعة</string>
+    <string name="url_hint">الصق رابط المقطع هنا...</string>
+    <string name="btn_paste">لصق</string>
+    <string name="btn_download">تحميل المقطع</string>
+    <string name="btn_settings">الإعدادات</string>
+    <string name="ready_to_publish">المقطع جاهز للنشر</string>
+    <string name="caption_hint">الوصف والهاشتاقات (يتم نسخه تلقائياً عند النشر)...</string>
+    <string name="btn_copy_caption">نسخ الوصف</string>
+    <string name="btn_tiktok">نشر في تيك توك</string>
+    <string name="btn_instagram">نشر في إنستغرام</string>
+    <string name="btn_youtube">نشر في يوتيوب شورتس</string>
+    <string name="btn_share_other">مشاركة لتطبيق آخر</string>
+    <string name="recent_clips_title">المقاطع المحملة مؤخراً</string>
+    <string name="no_recent_clips">لم يتم تحميل أي مقاطع بعد.\nشارك أي فيديو من تيك توك أو إنستغرام أو يوتيوب لهذا التطبيق.</string>
+</resources>

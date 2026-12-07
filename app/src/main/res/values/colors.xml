@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg_dark">#0D1117</color>
+    <color name="surface_card">#161B22</color>
+    <color name="surface_elevated">#21262D</color>
+    <color name="border_subtle">#30363D</color>
+    <color name="text_primary">#F0F6FC</color>
+    <color name="text_secondary">#8B949E</color>
+    <color name="accent_primary">#58A6FF</color>
+    <color name="accent_success">#3FB950</color>
+    <color name="accent_error">#F85149</color>
+
+    <color name="tiktok_bg">#111111</color>
+    <color name="tiktok_stroke">#25F4EE</color>
+    <color name="instagram_bg">#C13584</color>
+    <color name="youtube_bg">#FF0000</color>
+</resources>
