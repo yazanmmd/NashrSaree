@@ -118,15 +118,15 @@ def publish_instagram(cfg: Dict[str, Any], video_path: Path, caption: str) -> st
     if not creation_id:
         raise RuntimeError("لم يرجع إنستغرام معرف الريلز")
 
-    for _ in range(25):
-        time.sleep(3)
+    for _ in range(60):
+        time.sleep(4)
         st = requests.get(
             f"https://graph.facebook.com/v21.0/{creation_id}",
             params={"fields": "status_code,status", "access_token": ig_tok},
             timeout=20,
         ).json()
         code = st.get("status_code")
-        if code == "FINISHED":
+        if code in ("FINISHED", "PUBLISHED"):
             break
         if code in ("ERROR", "EXPIRED"):
             raise RuntimeError(f"فشلت معالجة إنستغرام: {st.get('status')}")

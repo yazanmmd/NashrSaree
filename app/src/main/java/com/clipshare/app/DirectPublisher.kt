@@ -173,16 +173,18 @@ object DirectPublisher {
             throw IllegalStateException("لم يُرجع إنستغرام معرف الريلز: ${createResp.take(180)}")
         }
 
-        // Poll until Instagram finishes processing the video
+        // Poll until Instagram finishes processing the video (up to 4 minutes)
         withContext(Dispatchers.Main) { onStatus("إنستغرام: جاري معالجة الفيديو...") }
         var ready = false
-        for (attempt in 1..25) {
-            delay(3_000)
+        var lastStatusCode = ""
+        for (attempt in 1..60) {
+            delay(4_000)
             val statusUrl = "https://graph.facebook.com/v21.0/$creationId?fields=status_code,status&access_token=${enc(store.igAccessToken)}"
             val statusJson = JSONObject(getUrl(statusUrl))
             val statusCode = statusJson.optString("status_code", "")
+            lastStatusCode = statusCode
             when (statusCode) {
-                "FINISHED" -> {
+                "FINISHED", "PUBLISHED" -> {
                     ready = true
                     break
                 }
@@ -191,13 +193,13 @@ object DirectPublisher {
                 }
                 else -> {
                     withContext(Dispatchers.Main) {
-                        onStatus("إنستغرام: جاري المعالجة ($attempt/25)...")
+                        onStatus("إنستغرام: جاري المعالجة ($attempt/60)...")
                     }
                 }
             }
         }
         if (!ready) {
-            throw IllegalStateException("استغرقت معالجة إنستغرام وقتاً طويلاً")
+            throw IllegalStateException("استغرقت معالجة إنستغرام وقتاً طويلاً ($lastStatusCode)")
         }
 
         withContext(Dispatchers.Main) { onStatus("إنستغرام: جاري النشر النهائي...") }
