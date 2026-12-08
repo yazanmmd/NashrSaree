@@ -196,7 +196,16 @@ class ClipJobService : Service() {
                 updateStatus(statusText, progress)
             }
 
-            saveCopyToGallery(result.file)
+            // Automatically remove music (keep human vocals only) before saving & publishing
+            val finalVideoFile = if (store.removeMusicBeforePublish) {
+                MusicRemover.removeMusicKeepVocals(applicationContext, result.file) { msg ->
+                    updateStatus(msg, null)
+                }
+            } else {
+                result.file
+            }
+
+            saveCopyToGallery(finalVideoFile)
 
             val caption = buildString {
                 if (result.title.isNotBlank()) append(result.title)
@@ -211,12 +220,12 @@ class ClipJobService : Service() {
             }
 
             if (caption.isNotBlank()) {
-                File(clipsDir, "${result.file.nameWithoutExtension}.txt").writeText(caption)
+                File(clipsDir, "${finalVideoFile.nameWithoutExtension}.txt").writeText(caption)
             }
 
             JobStatusBus.update {
                 it.copy(
-                    lastDownloadedFilePath = result.file.absolutePath,
+                    lastDownloadedFilePath = finalVideoFile.absolutePath,
                     lastCaption = caption
                 )
             }
@@ -227,7 +236,7 @@ class ClipJobService : Service() {
                 (store.targetTikTok && store.isTikTokConfigured())
 
             if (item.autoPublish && hasConfiguredTarget) {
-                runPublishing(store, result.file, caption)
+                runPublishing(store, finalVideoFile, caption)
             } else if (item.autoPublish) {
                 val msg = "تم التحميل ✓ — اربط حساباتك من (حساباتي) للنشر التلقائي"
                 updateStatus(msg, 100)

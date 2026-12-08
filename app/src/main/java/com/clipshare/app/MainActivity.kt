@@ -174,12 +174,16 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupAutoPublishControls() {
         binding.switchAutoPublish.isChecked = store.autoPublishOnShare
+        binding.switchRemoveMusic.isChecked = store.removeMusicBeforePublish
         binding.cbYouTube.isChecked = store.targetYouTube
         binding.cbInstagram.isChecked = store.targetInstagram
         binding.cbTikTok.isChecked = store.targetTikTok
 
         binding.switchAutoPublish.setOnCheckedChangeListener { _, checked ->
             store.autoPublishOnShare = checked
+        }
+        binding.switchRemoveMusic.setOnCheckedChangeListener { _, checked ->
+            store.removeMusicBeforePublish = checked
         }
         binding.cbYouTube.setOnCheckedChangeListener { _, checked ->
             store.targetYouTube = checked

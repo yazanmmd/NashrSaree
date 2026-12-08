@@ -13,6 +13,7 @@ from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 
 from downloader import download_clip
+from music_remover import remove_music_keep_vocals
 from publisher import publish_instagram, publish_tiktok, publish_youtube
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -29,6 +30,7 @@ app = FastAPI(title="NashrSaree iOS Server")
 URL_PATTERN = re.compile(r"""https?://[^\s"'<>]+""")
 
 DEFAULT_CONFIG: Dict[str, Any] = {
+    "remove_music": True,
     "target_youtube": True,
     "target_instagram": False,
     "target_tiktok": False,
@@ -97,6 +99,10 @@ def worker_loop() -> None:
             cfg = load_config()
             update_job(job_id, status="جاري تحميل المقطع بجودة 1080p HD...", state="running")
             video_path, title = download_clip(url, CLIPS_DIR)
+
+            if cfg.get("remove_music", True):
+                update_job(job_id, status="جاري إزالة الموسيقى وإبقاء الكلام فقط...")
+                video_path = remove_music_keep_vocals(video_path)
 
             hashtags = cfg.get("default_hashtags", "").strip()
             caption = f"{title}\n\n{hashtags}".strip() if title else hashtags

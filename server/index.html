@@ -97,6 +97,9 @@
     <div id="accountsCard" class="card hidden">
       <h2>إعدادات الحسابات والمنصات</h2>
       <div class="row">
+        <label><input type="checkbox" id="remove_music" /> إزالة الموسيقى تلقائياً (إبقاء الكلام فقط)</label>
+      </div>
+      <div class="row">
         <label><input type="checkbox" id="target_youtube" /> يوتيوب شورتس</label>
         <label><input type="checkbox" id="target_instagram" /> إنستغرام ريلز</label>
         <label><input type="checkbox" id="target_tiktok" /> تيك توك</label>
@@ -177,7 +180,7 @@
     const r = await fetch("/api/settings", { headers: { "X-Access-Code": accessCode } });
     if (!r.ok) return;
     const cfg = await r.json();
-    ["target_youtube", "target_instagram", "target_tiktok"].forEach(k => {
+    ["remove_music", "target_youtube", "target_instagram", "target_tiktok"].forEach(k => {
       document.getElementById(k).checked = !!cfg[k];
     });
     ["default_hashtags", "yt_client_id", "yt_client_secret", "yt_refresh_token",
@@ -188,6 +191,7 @@
 
   async function saveSettings() {
     const body = {
+      remove_music: document.getElementById("remove_music").checked,
       target_youtube: document.getElementById("target_youtube").checked,
       target_instagram: document.getElementById("target_instagram").checked,
       target_tiktok: document.getElementById("target_tiktok").checked,

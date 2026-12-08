@@ -13,6 +13,10 @@ class AccountsStore(context: Context) {
         get() = prefs.getBoolean("auto_publish_on_share", true)
         set(v) = prefs.edit().putBoolean("auto_publish_on_share", v).apply()
 
+    var removeMusicBeforePublish: Boolean
+        get() = prefs.getBoolean("remove_music_before_publish", true)
+        set(v) = prefs.edit().putBoolean("remove_music_before_publish", v).apply()
+
     var targetYouTube: Boolean
         get() = prefs.getBoolean("target_youtube", true)
         set(v) = prefs.edit().putBoolean("target_youtube", v).apply()
