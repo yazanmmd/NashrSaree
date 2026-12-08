@@ -100,12 +100,11 @@ def publish_instagram(cfg: Dict[str, Any], video_path: Path, caption: str) -> st
     if not (ig_id and ig_tok):
         raise RuntimeError("حساب إنستغرام غير مربوط")
 
-    pub_url = _upload_temp_video(video_path)
     create_resp = requests.post(
         f"https://graph.facebook.com/v21.0/{ig_id}/media",
         data={
             "media_type": "REELS",
-            "video_url": pub_url,
+            "upload_type": "resumable",
             "caption": caption[:2100],
             "share_to_feed": "true",
             "access_token": ig_tok,
@@ -114,9 +113,27 @@ def publish_instagram(cfg: Dict[str, Any], video_path: Path, caption: str) -> st
     )
     if not create_resp.ok:
         raise RuntimeError(f"فشل إنشاء ريلز إنستغرام: {create_resp.text[:160]}")
-    creation_id = create_resp.json().get("id")
-    if not creation_id:
-        raise RuntimeError("لم يرجع إنستغرام معرف الريلز")
+    cj = create_resp.json()
+    creation_id = cj.get("id")
+    upload_uri = cj.get("uri")
+    if not creation_id or not upload_uri:
+        raise RuntimeError("لم يرجع إنستغرام رابط الرفع المباشر")
+
+    file_size = video_path.stat().st_size
+    with open(video_path, "rb") as f:
+        up_resp = requests.post(
+            upload_uri,
+            data=f,
+            headers={
+                "Authorization": f"OAuth {ig_tok}",
+                "offset": "0",
+                "file_size": str(file_size),
+                "Content-Type": "application/octet-stream",
+            },
+            timeout=180,
+        )
+    if not up_resp.ok:
+        raise RuntimeError(f"فشل رفع الفيديو لإنستغرام: {up_resp.text[:160]}")
 
     for _ in range(60):
         time.sleep(4)

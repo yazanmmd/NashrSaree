@@ -142,7 +142,7 @@ object DirectPublisher {
     }
 
     // =========================================================================
-    // 2. INSTAGRAM REELS (Graph API v21.0 + Free Temporary Video URL Host)
+    // 2. INSTAGRAM REELS (Graph API v21.0 - Direct Resumable Upload to Meta)
     // =========================================================================
     suspend fun publishToInstagram(
         store: AccountsStore,
@@ -154,26 +154,52 @@ object DirectPublisher {
             throw IllegalStateException("حساب إنستغرام غير مربوط — اربطه من (حساباتي)")
         }
 
-        withContext(Dispatchers.Main) { onStatus("إنستغرام: جاري رفع الفيديو مؤقتاً لإنستغرام...") }
-        val publicVideoUrl = uploadToTemporaryHost(videoFile)
-
-        withContext(Dispatchers.Main) { onStatus("إنستغرام: جاري إنشاء الريلز...") }
+        withContext(Dispatchers.Main) { onStatus("إنستغرام: جاري تهيئة الرفع المباشر لـ Meta...") }
         val createUrl = "https://graph.facebook.com/v21.0/${enc(store.igAccountId)}/media"
         val createForm = buildString {
             append("media_type=REELS")
-            append("&video_url=${enc(publicVideoUrl)}")
+            append("&upload_type=resumable")
             append("&caption=${enc(caption.take(2100))}")
             append("&share_to_feed=true")
             append("&access_token=${enc(store.igAccessToken)}")
         }
 
         val createResp = postForm(createUrl, createForm)
-        val creationId = JSONObject(createResp).optString("id")
-        if (creationId.isBlank()) {
-            throw IllegalStateException("لم يُرجع إنستغرام معرف الريلز: ${createResp.take(180)}")
+        val createJson = JSONObject(createResp)
+        val creationId = createJson.optString("id")
+        val uploadUri = createJson.optString("uri")
+        if (creationId.isBlank() || uploadUri.isBlank()) {
+            throw IllegalStateException("لم يُرجع إنستغرام رابط الرفع المباشر: ${createResp.take(180)}")
         }
 
-        // Poll until Instagram finishes processing the video (up to 4 minutes)
+        // Step 2: Upload MP4 bytes directly to Meta's rupload.facebook.com server
+        withContext(Dispatchers.Main) { onStatus("إنستغرام: جاري رفع الفيديو مباشرة لإنستغرام...") }
+        val fileSize = videoFile.length()
+        val uploadConn = (URL(uploadUri).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            doOutput = true
+            setFixedLengthStreamingMode(fileSize)
+            connectTimeout = 30_000
+            readTimeout = 180_000
+            setRequestProperty("Authorization", "OAuth ${store.igAccessToken}")
+            setRequestProperty("offset", "0")
+            setRequestProperty("file_size", fileSize.toString())
+            setRequestProperty("Content-Type", "application/octet-stream")
+        }
+        FileInputStream(videoFile).use { input ->
+            uploadConn.outputStream.use { out ->
+                input.copyTo(out, 32 * 1024)
+            }
+        }
+        val uploadCode = uploadConn.responseCode
+        if (uploadCode !in 200..299) {
+            val err = readError(uploadConn)
+            uploadConn.disconnect()
+            throw IllegalStateException("فشل رفع الفيديو لإنستغرام ($uploadCode): ${err.take(180)}")
+        }
+        uploadConn.disconnect()
+
+        // Step 3: Poll until Instagram finishes processing the video (up to 4 minutes)
         withContext(Dispatchers.Main) { onStatus("إنستغرام: جاري معالجة الفيديو...") }
         var ready = false
         var lastStatusCode = ""
