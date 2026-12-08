@@ -9,3 +9,5 @@ local.properties
 .idea/
 *.iml
 .DS_Store
+server/data/
+server/__pycache__/

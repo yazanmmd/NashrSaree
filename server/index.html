@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="نشر سريع" />
+  <title>نشر سريع — نسخة الآيفون</title>
+  <style>
+    :root {
+      --bg: #0d1117;
+      --card: #161b22;
+      --elev: #21262d;
+      --border: #30363d;
+      --text: #f0f6fc;
+      --muted: #8b949e;
+      --primary: #58a6ff;
+      --success: #3fb950;
+      --error: #f85149;
+    }
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Tahoma, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 16px; max-width: 560px; margin-inline: auto; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 16px; margin-bottom: 14px; }
+    h1 { margin: 0 0 4px; font-size: 24px; }
+    h2 { margin: 0 0 10px; font-size: 16px; }
+    .muted { color: var(--muted); font-size: 13px; }
+    input, textarea {
+      width: 100%; background: var(--elev); color: var(--text); border: 1px solid var(--border);
+      border-radius: 10px; padding: 11px 12px; font-size: 14px; margin-top: 8px;
+    }
+    input[dir="ltr"] { direction: ltr; text-align: left; }
+    button {
+      width: 100%; border: none; border-radius: 12px; padding: 13px; font-size: 15px; font-weight: bold;
+      color: #fff; background: var(--primary); cursor: pointer; margin-top: 10px;
+    }
+    button.success { background: var(--success); }
+    button.outline { background: transparent; border: 1px solid var(--border); color: var(--primary); }
+    .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
+    .row label { display: flex; align-items: center; gap: 6px; font-size: 14px; cursor: pointer; }
+    .row input[type="checkbox"] { width: auto; margin: 0; }
+    .job { background: var(--elev); border-radius: 10px; padding: 10px 12px; margin-top: 8px; font-size: 13px; }
+    .badge { font-size: 12px; font-weight: bold; }
+    .ok { color: var(--success); }
+    .err { color: var(--error); }
+    .hidden { display: none !important; }
+    code { background: var(--elev); padding: 2px 6px; border-radius: 6px; direction: ltr; display: inline-block; }
+  </style>
+</head>
+<body>
+
+  <!-- One-time Access Gate -->
+  <div id="gate" class="card" style="margin-top: 40px; text-align: center;">
+    <h1>نشر سريع (iOS)</h1>
+    <p class="muted">للحصول على ميزات البرنامج ادخل رمز الدخول</p>
+    <input id="gateCode" type="password" dir="ltr" placeholder="رمز الدخول" />
+    <p id="gateErr" class="err hidden" style="font-size: 13px;">رمز الدخول غير صحيح</p>
+    <button onclick="unlock()">دخول</button>
+  </div>
+
+  <!-- Main App -->
+  <div id="mainApp" class="hidden">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+      <div>
+        <h1>نشر سريع</h1>
+        <div class="muted">نسخة الآيفون — تحميل 1080p ونشر تلقائي في الخلفية</div>
+      </div>
+      <button class="outline" style="width:auto; padding:8px 14px; margin:0;" onclick="toggleSection('accountsCard')">حساباتي</button>
+    </div>
+
+    <!-- Quick Share Box -->
+    <div class="card">
+      <h2>إرسال مقطع للنشر التلقائي</h2>
+      <input id="urlInput" dir="ltr" placeholder="الصق رابط تيك توك أو إنستغرام أو يوتيوب..." />
+      <button onclick="sendClip()">تحميل ونشر في الخلفية</button>
+      <div id="sendMsg" class="muted" style="margin-top:8px;"></div>
+    </div>
+
+    <!-- iPhone Shortcut Setup Card -->
+    <div class="card">
+      <h2>ربط زر المشاركة (Share) في الآيفون</h2>
+      <div class="muted" style="line-height: 1.7;">
+        افتح تطبيق <b>الاختصارات (Shortcuts)</b> في الآيفون وسوّ اختصار باسم <b>نشر سريع</b> بـ 3 خطوات فقط:
+        <ol style="padding-right: 18px; margin: 8px 0;">
+          <li>فعّل <b>Show in Share Sheet</b> (يستقبل URLs و Text).</li>
+          <li>أضف إجراء <b>Get Contents of URL</b> على الرابط:<br/><code id="apiEndpoint"></code></li>
+          <li>اختر Method: <b>POST</b> و Request Body: <b>JSON</b> وأضف حقلين:<br/>
+            <code>url</code> = <b>Shortcut Input</b><br/>
+            <code>code</code> = <code>Teletabez</code>
+          </li>
+        </ol>
+        بعدها أي مقطع في الآيفون تسوي له Share ← <b>نشر سريع</b> ينتشر تلقائياً في الخلفية!
+      </div>
+    </div>
+
+    <!-- Accounts Settings -->
+    <div id="accountsCard" class="card hidden">
+      <h2>إعدادات الحسابات والمنصات</h2>
+      <div class="row">
+        <label><input type="checkbox" id="target_youtube" /> يوتيوب شورتس</label>
+        <label><input type="checkbox" id="target_instagram" /> إنستغرام ريلز</label>
+        <label><input type="checkbox" id="target_tiktok" /> تيك توك</label>
+      </div>
+      <input id="default_hashtags" placeholder="هاشتاقات ثابتة (#shorts #reels)" />
+
+      <div class="muted" style="margin-top:12px; font-weight:bold;">1) يوتيوب (YouTube Data API v3)</div>
+      <input id="yt_client_id" dir="ltr" placeholder="Google Client ID" />
+      <input id="yt_client_secret" dir="ltr" placeholder="Google Client Secret" />
+      <input id="yt_refresh_token" dir="ltr" placeholder="Google Refresh Token" />
+
+      <div class="muted" style="margin-top:12px; font-weight:bold;">2) إنستغرام (Meta Graph API)</div>
+      <input id="ig_account_id" dir="ltr" placeholder="Instagram Business Account ID" />
+      <input id="ig_access_token" dir="ltr" placeholder="Instagram Long-Lived Access Token" />
+
+      <div class="muted" style="margin-top:12px; font-weight:bold;">3) تيك توك (TikTok API)</div>
+      <input id="tt_access_token" dir="ltr" placeholder="TikTok Access Token" />
+
+      <button class="success" onclick="saveSettings()">حفظ إعدادات الحسابات</button>
+      <div id="saveMsg" class="muted" style="margin-top:6px;"></div>
+    </div>
+
+    <!-- Live Jobs -->
+    <div class="card">
+      <h2>آخر العمليات في الخلفية</h2>
+      <div id="jobsBox" class="muted">لا توجد عمليات بعد.</div>
+    </div>
+  </div>
+
+<script>
+  let accessCode = localStorage.getItem("ns_code") || "";
+
+  document.getElementById("apiEndpoint").textContent = window.location.origin + "/api/share";
+
+  async function init() {
+    if (accessCode) {
+      const ok = await verifyCode(accessCode);
+      if (ok) { showApp(); return; }
+      localStorage.removeItem("ns_code");
+      accessCode = "";
+    }
+  }
+
+  async function verifyCode(code) {
+    const r = await fetch("/api/verify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code })
+    });
+    return r.ok;
+  }
+
+  async function unlock() {
+    const code = document.getElementById("gateCode").value.trim();
+    if (await verifyCode(code)) {
+      accessCode = code;
+      localStorage.setItem("ns_code", code);
+      document.getElementById("gateErr").classList.add("hidden");
+      showApp();
+    } else {
+      document.getElementById("gateErr").classList.remove("hidden");
+    }
+  }
+
+  function showApp() {
+    document.getElementById("gate").classList.add("hidden");
+    document.getElementById("mainApp").classList.remove("hidden");
+    loadSettings();
+    loadJobs();
+    setInterval(loadJobs, 4000);
+  }
+
+  function toggleSection(id) {
+    document.getElementById(id).classList.toggle("hidden");
+  }
+
+  async function loadSettings() {
+    const r = await fetch("/api/settings", { headers: { "X-Access-Code": accessCode } });
+    if (!r.ok) return;
+    const cfg = await r.json();
+    ["target_youtube", "target_instagram", "target_tiktok"].forEach(k => {
+      document.getElementById(k).checked = !!cfg[k];
+    });
+    ["default_hashtags", "yt_client_id", "yt_client_secret", "yt_refresh_token",
+     "ig_account_id", "ig_access_token", "tt_access_token"].forEach(k => {
+      document.getElementById(k).value = cfg[k] || "";
+    });
+  }
+
+  async function saveSettings() {
+    const body = {
+      target_youtube: document.getElementById("target_youtube").checked,
+      target_instagram: document.getElementById("target_instagram").checked,
+      target_tiktok: document.getElementById("target_tiktok").checked,
+      default_hashtags: document.getElementById("default_hashtags").value,
+      yt_client_id: document.getElementById("yt_client_id").value,
+      yt_client_secret: document.getElementById("yt_client_secret").value,
+      yt_refresh_token: document.getElementById("yt_refresh_token").value,
+      ig_account_id: document.getElementById("ig_account_id").value,
+      ig_access_token: document.getElementById("ig_access_token").value,
+      tt_access_token: document.getElementById("tt_access_token").value
+    };
+    const r = await fetch("/api/settings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Access-Code": accessCode },
+      body: JSON.stringify(body)
+    });
+    document.getElementById("saveMsg").textContent = r.ok ? "تم حفظ الإعدادات بنجاح ✓" : "فشل الحفظ";
+  }
+
+  async function sendClip() {
+    const url = document.getElementById("urlInput").value.trim();
+    if (!url) return;
+    const r = await fetch("/api/share", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Access-Code": accessCode },
+      body: JSON.stringify({ url, code: accessCode })
+    });
+    const d = await r.json();
+    document.getElementById("sendMsg").textContent = r.ok ? d.message : (d.detail || "حدث خطأ");
+    if (r.ok) {
+      document.getElementById("urlInput").value = "";
+      loadJobs();
+    }
+  }
+
+  async function loadJobs() {
+    const r = await fetch("/api/jobs", { headers: { "X-Access-Code": accessCode } });
+    if (!r.ok) return;
+    const jobs = await r.json();
+    const box = document.getElementById("jobsBox");
+    if (!jobs.length) { box.textContent = "لا توجد عمليات بعد."; return; }
+    box.innerHTML = jobs.map(j => `
+      <div class="job">
+        <div class="badge ${j.state === 'error' ? 'err' : 'ok'}">${j.status} (${j.created_at})</div>
+        <div class="muted" style="margin-top:4px; word-break:break-all;">${j.title || j.url}</div>
+        ${(j.logs || []).length ? `<div style="margin-top:6px;">${j.logs.join("<br/>")}</div>` : ""}
+      </div>
+    `).join("");
+  }
+
+  init();
+</script>
+</body>
+</html>

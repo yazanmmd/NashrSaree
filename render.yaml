@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: nashrsaree-ios
+    runtime: docker
+    dockerfilePath: ./server/Dockerfile
+    dockerContext: .
+    plan: free
+    envVars:
+      - key: ACCESS_CODE
+        value: Teletabez
