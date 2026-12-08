@@ -151,7 +151,8 @@ object VideoDownloader {
         }
 
         val request = YoutubeDLRequest(url).apply {
-            addOption("-f", "b[ext=mp4]/bv*[ext=mp4]+ba[ext=m4a]/bv*+ba/b")
+            addOption("-f", "bv*[ext=mp4]+ba[ext=m4a]/bv*+ba/b[ext=mp4]/b")
+            addOption("-S", "res:1080,vcodec:h264,acodec:m4a")
             addOption("--merge-output-format", "mp4")
             addOption("--no-playlist")
             addOption("--no-mtime")
@@ -205,7 +206,7 @@ object VideoDownloader {
         val json = JSONObject(body)
         if (json.optInt("code", -1) != 0) return null
         val data = json.optJSONObject("data") ?: return null
-        val playUrl = data.optString("hdplay").ifBlank { data.optString("play") }
+        val playUrl = data.optString("hdplay")
         if (playUrl.isBlank()) return null
 
         val title = data.optString("title", "").trim()
