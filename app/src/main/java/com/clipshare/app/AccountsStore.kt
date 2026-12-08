@@ -5,6 +5,10 @@ import android.content.Context
 class AccountsStore(context: Context) {
     private val prefs = context.getSharedPreferences("nashr_saree_accounts", Context.MODE_PRIVATE)
 
+    var isAccessUnlocked: Boolean
+        get() = prefs.getBoolean("access_unlocked_v1", false)
+        set(v) = prefs.edit().putBoolean("access_unlocked_v1", v).apply()
+
     var autoPublishOnShare: Boolean
         get() = prefs.getBoolean("auto_publish_on_share", true)
         set(v) = prefs.edit().putBoolean("auto_publish_on_share", v).apply()

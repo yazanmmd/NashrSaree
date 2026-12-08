@@ -1,23 +1,27 @@
 package com.clipshare.app
 
+import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
-import android.provider.MediaStore
 import android.view.LayoutInflater
 import android.view.View
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.clipshare.app.databinding.ActivityMainBinding
 import com.clipshare.app.databinding.DialogAccountsBinding
 import com.clipshare.app.databinding.DialogSettingsBinding
@@ -29,8 +33,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.DecimalFormat
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
@@ -38,9 +40,17 @@ class MainActivity : AppCompatActivity() {
     private lateinit var binding: ActivityMainBinding
     private lateinit var store: AccountsStore
     private var currentVideoFile: File? = null
-    private var isBusy = false
+    private var pendingSharedUrl: String? = null
+    private var lastRenderedFilePath: String? = null
 
     private val urlRegex = Regex("""https?://[^\s"'<>]+""")
+
+    companion object {
+        private const val ACCESS_CODE = "Teletabez"
+    }
+
+    private val notifPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { _ -> }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -48,17 +58,118 @@ class MainActivity : AppCompatActivity() {
         setContentView(binding.root)
         store = AccountsStore(this)
 
+        setupAccessGate()
         setupAutoPublishControls()
         setupButtons()
+        observeBackgroundJobs()
         refreshAccountsSummary()
         refreshHistory()
-        handleIncomingIntent(intent)
+
+        if (store.isAccessUnlocked) {
+            requestNotificationPermissionIfNeeded()
+            handleIncomingIntent(intent)
+        } else {
+            capturePendingShare(intent)
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleIncomingIntent(intent)
+        if (store.isAccessUnlocked) {
+            handleIncomingIntent(intent)
+        } else {
+            capturePendingShare(intent)
+            toast("الرجاء إدخال رمز الدخول أولاً")
+        }
+    }
+
+    private fun setupAccessGate() {
+        if (store.isAccessUnlocked) {
+            binding.layoutAccessGate.visibility = View.GONE
+            binding.mainContentScroll.visibility = View.VISIBLE
+            return
+        }
+
+        binding.layoutAccessGate.visibility = View.VISIBLE
+        binding.mainContentScroll.visibility = View.INVISIBLE
+
+        binding.btnUnlockApp.setOnClickListener {
+            val entered = binding.etAccessCode.text?.toString()?.trim().orEmpty()
+            if (entered == ACCESS_CODE) {
+                store.isAccessUnlocked = true
+                binding.tvAccessError.visibility = View.GONE
+                binding.layoutAccessGate.visibility = View.GONE
+                binding.mainContentScroll.visibility = View.VISIBLE
+                toast("تم تفعيل التطبيق بنجاح ✓")
+                requestNotificationPermissionIfNeeded()
+
+                pendingSharedUrl?.let { url ->
+                    pendingSharedUrl = null
+                    binding.etUrl.setText(url)
+                    enqueueDownload(url)
+                }
+            } else {
+                binding.tvAccessError.visibility = View.VISIBLE
+            }
+        }
+    }
+
+    private fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
+
+    private fun observeBackgroundJobs() {
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                JobStatusBus.state.collect { state ->
+                    if (state.statusText.isNotBlank() || state.isRunning) {
+                        binding.layoutProgress.visibility = View.VISIBLE
+                        val queueSuffix = if (state.pendingQueueCount > 1) {
+                            " (في الانتظار: ${state.pendingQueueCount - 1})"
+                        } else ""
+                        binding.tvStatus.text = "${state.statusText}$queueSuffix"
+
+                        if (state.isRunning) {
+                            if (state.progress != null) {
+                                binding.progressBar.isIndeterminate = false
+                                binding.progressBar.progress = state.progress
+                            } else {
+                                binding.progressBar.isIndeterminate = true
+                            }
+                        } else {
+                            binding.progressBar.isIndeterminate = false
+                            binding.progressBar.progress = state.progress ?: 100
+                        }
+                    }
+
+                    if (state.logLines.isNotEmpty()) {
+                        binding.tvAutoPublishLog.visibility = View.VISIBLE
+                        binding.tvAutoPublishLog.text = state.logLines.joinToString("\n")
+                    } else {
+                        binding.tvAutoPublishLog.visibility = View.GONE
+                    }
+
+                    val path = state.lastDownloadedFilePath
+                    if (path != null && path != lastRenderedFilePath) {
+                        val f = File(path)
+                        if (f.exists()) {
+                            lastRenderedFilePath = path
+                            showActiveClip(f, state.lastCaption)
+                            refreshHistory()
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private fun setupAutoPublishControls() {
@@ -117,7 +228,7 @@ class MainActivity : AppCompatActivity() {
                 toast("الرجاء إدخال رابط صحيح")
                 return@setOnClickListener
             }
-            startDownloadAndMaybePublish(url, triggerAutoPublish = store.autoPublishOnShare)
+            enqueueDownload(url)
         }
 
         binding.btnAutoPublishNow.setOnClickListener {
@@ -127,7 +238,8 @@ class MainActivity : AppCompatActivity() {
                 return@setOnClickListener
             }
             val caption = binding.etCaption.text?.toString().orEmpty()
-            runAutoPublishFlow(file, caption)
+            ClipJobService.enqueuePublishOnly(this, file.absolutePath, caption)
+            toast("بدأ النشر في الخلفية — يمكنك الخروج من التطبيق!")
         }
 
         binding.btnCopyCaption.setOnClickListener {
@@ -160,18 +272,31 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun capturePendingShare(intent: Intent?) {
+        if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain") {
+            val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
+            val url = extractUrl(sharedText)
+            if (url != null) pendingSharedUrl = url
+        }
+    }
+
     private fun handleIncomingIntent(intent: Intent?) {
         if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain") {
             val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
             val url = extractUrl(sharedText)
             if (url != null) {
                 binding.etUrl.setText(url)
-                startDownloadAndMaybePublish(url, triggerAutoPublish = store.autoPublishOnShare)
+                enqueueDownload(url)
             } else if (sharedText.isNotBlank()) {
                 binding.etUrl.setText(sharedText)
                 toast("لم يتم العثور على رابط صالح في النص المشارك")
             }
         }
+    }
+
+    private fun enqueueDownload(url: String) {
+        ClipJobService.enqueueDownload(this, url, store.autoPublishOnShare)
+        toast("بدأ التحميل والنشر في الخلفية — يمكنك الخروج من التطبيق!")
     }
 
     private fun extractUrl(text: String): String? {
@@ -183,177 +308,6 @@ class MainActivity : AppCompatActivity() {
         val dir = File(base, "ClipShare")
         if (!dir.exists()) dir.mkdirs()
         return dir
-    }
-
-    private fun startDownloadAndMaybePublish(url: String, triggerAutoPublish: Boolean) {
-        if (isBusy) {
-            toast("يوجد عملية قيد التنفيذ حالياً...")
-            return
-        }
-
-        isBusy = true
-        binding.btnDownload.isEnabled = false
-        binding.layoutProgress.visibility = View.VISIBLE
-        binding.tvAutoPublishLog.visibility = View.GONE
-        binding.progressBar.isIndeterminate = true
-        binding.tvStatus.text = "جاري تجهيز محرك التحميل..."
-
-        lifecycleScope.launch {
-            try {
-                val app = application as ClipShareApp
-                val initResult = app.engineReady.await()
-                if (initResult.isFailure) {
-                    throw initResult.exceptionOrNull() ?: IllegalStateException("تعذر تشغيل محرك التحميل")
-                }
-
-                val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-                val clipsDir = getClipsDir()
-                val baseName = "clip_$timestamp"
-
-                val result = VideoDownloader.downloadVideo(
-                    context = applicationContext,
-                    rawUrl = url,
-                    outputDir = clipsDir,
-                    baseName = baseName
-                ) { statusText, progress ->
-                    binding.tvStatus.text = statusText
-                    if (progress != null) {
-                        binding.progressBar.isIndeterminate = false
-                        binding.progressBar.progress = progress
-                    } else {
-                        binding.progressBar.isIndeterminate = true
-                    }
-                }
-
-                // Save a copy to the public Gallery (Movies/ClipShare)
-                withContext(Dispatchers.IO) {
-                    saveCopyToGallery(result.file)
-                }
-
-                // Build clean caption + default hashtags
-                val caption = buildString {
-                    if (result.title.isNotBlank()) append(result.title)
-                    if (result.description.isNotBlank() && result.description != result.title) {
-                        if (isNotEmpty()) append("\n\n")
-                        append(result.description.take(280))
-                    }
-                    if (store.defaultHashtags.isNotBlank()) {
-                        if (isNotEmpty()) append("\n\n")
-                        append(store.defaultHashtags)
-                    }
-                }
-
-                if (caption.isNotBlank()) {
-                    File(clipsDir, "${result.file.nameWithoutExtension}.txt").writeText(caption)
-                }
-
-                showActiveClip(result.file, caption)
-                refreshHistory()
-
-                // Auto-publish immediately if enabled and at least one selected platform is configured
-                val hasConfiguredTarget =
-                    (store.targetYouTube && store.isYouTubeConfigured()) ||
-                    (store.targetInstagram && store.isInstagramConfigured()) ||
-                    (store.targetTikTok && store.isTikTokConfigured())
-
-                if (triggerAutoPublish && hasConfiguredTarget) {
-                    isBusy = false
-                    binding.btnDownload.isEnabled = true
-                    runAutoPublishFlow(result.file, caption)
-                    return@launch
-                } else if (triggerAutoPublish && !hasConfiguredTarget) {
-                    binding.tvStatus.text = "تم التحميل ✓ — لتمكين النشر التلقائي اربط حساباتك من زر (حساباتي)"
-                    toast("تم التحميل! اربط حساباتك من (حساباتي) للنشر التلقائي")
-                } else {
-                    binding.layoutProgress.visibility = View.GONE
-                    toast("تم تحميل المقطع بنجاح!")
-                }
-            } catch (e: Exception) {
-                binding.progressBar.isIndeterminate = false
-                binding.tvStatus.text = e.localizedMessage ?: "تعذر تحميل الرابط"
-                toast("فشل التحميل — راجع الرسالة الظاهرة")
-            } finally {
-                isBusy = false
-                binding.btnDownload.isEnabled = true
-            }
-        }
-    }
-
-    private fun runAutoPublishFlow(videoFile: File, caption: String) {
-        if (isBusy) {
-            toast("يوجد عملية قيد التنفيذ حالياً...")
-            return
-        }
-
-        val targets = mutableListOf<String>()
-        if (store.targetYouTube) targets.add("youtube")
-        if (store.targetInstagram) targets.add("instagram")
-        if (store.targetTikTok) targets.add("tiktok")
-
-        if (targets.isEmpty()) {
-            toast("اختر منصة واحدة على الأقل للنشر")
-            return
-        }
-
-        isBusy = true
-        binding.btnDownload.isEnabled = false
-        binding.btnAutoPublishNow.isEnabled = false
-        binding.layoutProgress.visibility = View.VISIBLE
-        binding.progressBar.isIndeterminate = true
-        binding.tvAutoPublishLog.visibility = View.VISIBLE
-        val logLines = mutableListOf<String>()
-
-        fun appendLog(line: String) {
-            logLines.add(line)
-            binding.tvAutoPublishLog.text = logLines.joinToString("\n")
-        }
-
-        lifecycleScope.launch {
-            try {
-                for (platform in targets) {
-                    when (platform) {
-                        "youtube" -> {
-                            try {
-                                val res = DirectPublisher.publishToYouTube(store, videoFile, caption) {
-                                    binding.tvStatus.text = it
-                                }
-                                appendLog("• $res")
-                            } catch (e: Exception) {
-                                appendLog("• يوتيوب ✗: ${e.localizedMessage}")
-                            }
-                        }
-                        "instagram" -> {
-                            try {
-                                val res = DirectPublisher.publishToInstagram(store, videoFile, caption) {
-                                    binding.tvStatus.text = it
-                                }
-                                appendLog("• $res")
-                            } catch (e: Exception) {
-                                appendLog("• إنستغرام ✗: ${e.localizedMessage}")
-                            }
-                        }
-                        "tiktok" -> {
-                            try {
-                                val res = DirectPublisher.publishToTikTok(store, videoFile, caption) {
-                                    binding.tvStatus.text = it
-                                }
-                                appendLog("• $res")
-                            } catch (e: Exception) {
-                                appendLog("• تيك توك ✗: ${e.localizedMessage}")
-                            }
-                        }
-                    }
-                }
-                binding.tvStatus.text = "اكتملت عملية النشر التلقائي"
-                toast("انتهت عملية النشر — راجع النتيجة")
-            } finally {
-                isBusy = false
-                binding.btnDownload.isEnabled = true
-                binding.btnAutoPublishNow.isEnabled = true
-                binding.progressBar.isIndeterminate = false
-                binding.progressBar.progress = 100
-            }
-        }
     }
 
     private fun showAccountsSheet() {
@@ -499,11 +453,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateDownloaderEngine() {
-        if (isBusy) {
-            toast("انتظر انتهاء العملية الحالية...")
-            return
-        }
-        isBusy = true
         binding.btnSettings.isEnabled = false
         binding.layoutProgress.visibility = View.VISIBLE
         binding.progressBar.isIndeterminate = true
@@ -527,7 +476,6 @@ class MainActivity : AppCompatActivity() {
                 binding.tvStatus.text = "فشل التحديث: ${e.localizedMessage}"
                 toast("فشل تحديث المحرك")
             } finally {
-                isBusy = false
                 binding.btnSettings.isEnabled = true
                 binding.progressBar.isIndeterminate = false
             }
@@ -679,26 +627,6 @@ class MainActivity : AppCompatActivity() {
             }
 
             binding.layoutHistoryList.addView(itemBinding.root)
-        }
-    }
-
-    private fun saveCopyToGallery(file: File) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
-        try {
-            val values = ContentValues().apply {
-                put(MediaStore.Video.Media.DISPLAY_NAME, file.name)
-                put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-                put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MOVIES}/ClipShare")
-                put(MediaStore.Video.Media.IS_PENDING, 1)
-            }
-            val uri = contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values) ?: return
-            contentResolver.openOutputStream(uri)?.use { out ->
-                file.inputStream().use { input -> input.copyTo(out) }
-            }
-            values.clear()
-            values.put(MediaStore.Video.Media.IS_PENDING, 0)
-            contentResolver.update(uri, values, null, null)
-        } catch (_: Exception) {
         }
     }
 
