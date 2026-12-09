@@ -246,9 +246,10 @@ class ClipJobService : Service() {
                 showDoneNotification("تم تحميل المقطع", "المقطع جاهز للنشر في التطبيق")
             }
         } catch (e: Exception) {
-            val errMsg = e.localizedMessage ?: "تعذر تحميل الرابط"
-            updateStatus("فشل التحميل: $errMsg", null)
-            showDoneNotification("فشل التحميل", errMsg.take(120))
+            val errMsg = e.localizedMessage ?: "تعذر إكمال العملية"
+            JobStatusBus.update { it.copy(logLines = listOf("• خطأ: $errMsg")) }
+            updateStatus("فشل: ${errMsg.take(120)}", null)
+            showDoneNotification("فشل التحميل/المعالجة", errMsg.take(200))
         }
     }
 

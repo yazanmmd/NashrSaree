@@ -25,12 +25,12 @@ object MusicRemover {
         onStatus: (String) -> Unit
     ): File = withContext(Dispatchers.IO) {
         val workDir = File(context.cacheDir, "vocal_sep").apply { mkdirs() }
-        val extractedMp3 = File(workDir, "${inputVideo.nameWithoutExtension}_src.mp3")
+        val extractedAudio = File(workDir, "${inputVideo.nameWithoutExtension}_src.m4a")
         val vocalsMp3 = File(workDir, "${inputVideo.nameWithoutExtension}_vocals.mp3")
         val cleanVideo = File(inputVideo.parentFile, "${inputVideo.nameWithoutExtension}_nomusic.mp4")
 
         try {
-            // 1. Extract audio track from video
+            // 1. Extract audio track from video using native built-in AAC encoder (always present in FFmpeg)
             withContext(Dispatchers.Main) { onStatus("جاري استخراج الصوت لإزالة الموسيقى...") }
             runFfmpeg(
                 context,
@@ -40,17 +40,18 @@ object MusicRemover {
                     "-vn",
                     "-ac", "2",
                     "-ar", "44100",
+                    "-c:a", "aac",
                     "-b:a", "128k",
-                    extractedMp3.absolutePath
+                    extractedAudio.absolutePath
                 )
             )
-            if (!extractedMp3.exists() || extractedMp3.length() < 500) {
+            if (!extractedAudio.exists() || extractedAudio.length() < 500) {
                 throw IllegalStateException("المقطع لا يحتوي على مسار صوتي")
             }
 
             // 2. Upload audio to AI Vocal Separator (Gradio API)
             withContext(Dispatchers.Main) { onStatus("جاري إزالة الموسيقى وإبقاء الكلام بالذكاء الاصطناعي...") }
-            val remotePath = uploadToGradio(extractedMp3)
+            val remotePath = uploadToGradio(extractedAudio)
 
             // 3. Call /sound_separate with stem=["vocal"]
             val eventId = startVocalSeparation(remotePath)
@@ -93,7 +94,7 @@ object MusicRemover {
                 cleanVideo
             }
         } finally {
-            extractedMp3.delete()
+            extractedAudio.delete()
             vocalsMp3.delete()
         }
     }
@@ -103,16 +104,21 @@ object MusicRemover {
         if (!ffmpegBin.exists()) {
             throw IllegalStateException("لم يتم العثور على محرك FFmpeg داخل التطبيق")
         }
-        val ffmpegLibDir = File(context.noBackupFilesDir, "youtubedl-android/packages/ffmpeg/usr/lib")
+        val packagesDir = File(context.noBackupFilesDir, "youtubedl-android/packages")
+        val ffmpegLibDir = File(packagesDir, "ffmpeg/usr/lib")
+        val pythonLibDir = File(packagesDir, "python/usr/lib")
         val cmd = mutableListOf(ffmpegBin.absolutePath)
         cmd.addAll(args)
 
         val pb = ProcessBuilder(cmd)
         val env = pb.environment()
         val existingLd = env["LD_LIBRARY_PATH"].orEmpty()
-        env["LD_LIBRARY_PATH"] = listOf(ffmpegLibDir.absolutePath, context.applicationInfo.nativeLibraryDir, existingLd)
-            .filter { it.isNotBlank() }
-            .joinToString(":")
+        env["LD_LIBRARY_PATH"] = listOf(
+            ffmpegLibDir.absolutePath,
+            pythonLibDir.absolutePath,
+            context.applicationInfo.nativeLibraryDir,
+            existingLd
+        ).filter { it.isNotBlank() }.joinToString(":")
         pb.redirectErrorStream(true)
 
         val proc = pb.start()
@@ -137,7 +143,7 @@ object MusicRemover {
         DataOutputStream(conn.outputStream).use { out ->
             out.writeBytes("--$boundary\r\n")
             out.writeBytes("Content-Disposition: form-data; name=\"files\"; filename=\"${audioFile.name}\"\r\n")
-            out.writeBytes("Content-Type: audio/mpeg\r\n\r\n")
+            out.writeBytes("Content-Type: audio/mp4\r\n\r\n")
             FileInputStream(audioFile).use { it.copyTo(out, 32 * 1024) }
             out.writeBytes("\r\n--$boundary--\r\n")
             out.flush()
