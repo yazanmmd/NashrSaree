@@ -25,12 +25,12 @@ object MusicRemover {
         onStatus: (String) -> Unit
     ): File = withContext(Dispatchers.IO) {
         val workDir = File(context.cacheDir, "vocal_sep").apply { mkdirs() }
-        val extractedAudio = File(workDir, "${inputVideo.nameWithoutExtension}_src.m4a")
+        val extractedAudio = File(workDir, "${inputVideo.nameWithoutExtension}_src.wav")
         val vocalsMp3 = File(workDir, "${inputVideo.nameWithoutExtension}_vocals.mp3")
         val cleanVideo = File(inputVideo.parentFile, "${inputVideo.nameWithoutExtension}_nomusic.mp4")
 
         try {
-            // 1. Extract audio track from video using native built-in AAC encoder (always present in FFmpeg)
+            // 1. Extract audio track as standard stereo PCM WAV (universally accepted by FFmpeg & AI separator)
             withContext(Dispatchers.Main) { onStatus("جاري استخراج الصوت لإزالة الموسيقى...") }
             runFfmpeg(
                 context,
@@ -40,28 +40,36 @@ object MusicRemover {
                     "-vn",
                     "-ac", "2",
                     "-ar", "44100",
-                    "-c:a", "aac",
-                    "-b:a", "128k",
+                    "-c:a", "pcm_s16le",
                     extractedAudio.absolutePath
                 )
             )
-            if (!extractedAudio.exists() || extractedAudio.length() < 500) {
+            if (!extractedAudio.exists() || extractedAudio.length() < 1000) {
                 throw IllegalStateException("المقطع لا يحتوي على مسار صوتي")
             }
 
-            // 2. Upload audio to AI Vocal Separator (Gradio API)
-            withContext(Dispatchers.Main) { onStatus("جاري إزالة الموسيقى وإبقاء الكلام بالذكاء الاصطناعي...") }
-            val remotePath = uploadToGradio(extractedAudio)
-
-            // 3. Call /sound_separate with stem=["vocal"]
-            val eventId = startVocalSeparation(remotePath)
-
-            // 4. Stream SSE until complete & get vocals MP3 URL
-            val vocalsUrl = waitForVocalsUrl(eventId)
+            // 2-4. Upload WAV & run AI Vocal Separator with automatic retry
+            var vocalsUrl: String? = null
+            var lastErr: Exception? = null
+            for (attempt in 1..2) {
+                try {
+                    withContext(Dispatchers.Main) {
+                        val suffix = if (attempt > 1) " (محاولة $attempt)" else ""
+                        onStatus("جاري إزالة الموسيقى وإبقاء الكلام بالذكاء الاصطناعي$suffix...")
+                    }
+                    val remotePath = uploadToGradio(extractedAudio)
+                    val eventId = startVocalSeparation(remotePath)
+                    vocalsUrl = waitForVocalsUrl(eventId)
+                    break
+                } catch (e: Exception) {
+                    lastErr = e
+                }
+            }
+            val finalVocalsUrl = vocalsUrl ?: throw (lastErr ?: IllegalStateException("فشلت خدمة عزل الموسيقى"))
 
             // 5. Download clean vocals MP3
             withContext(Dispatchers.Main) { onStatus("جاري تحميل الصوت النظيف (بدون موسيقى)...") }
-            downloadFile(vocalsUrl, vocalsMp3)
+            downloadFile(finalVocalsUrl, vocalsMp3)
             if (!vocalsMp3.exists() || vocalsMp3.length() < 500) {
                 throw IllegalStateException("فشل تحميل ملف الصوت المعزول")
             }
@@ -143,7 +151,7 @@ object MusicRemover {
         DataOutputStream(conn.outputStream).use { out ->
             out.writeBytes("--$boundary\r\n")
             out.writeBytes("Content-Disposition: form-data; name=\"files\"; filename=\"${audioFile.name}\"\r\n")
-            out.writeBytes("Content-Type: audio/mp4\r\n\r\n")
+            out.writeBytes("Content-Type: audio/wav\r\n\r\n")
             FileInputStream(audioFile).use { it.copyTo(out, 32 * 1024) }
             out.writeBytes("\r\n--$boundary--\r\n")
             out.flush()

@@ -47,8 +47,8 @@ def download_clip(url: str, out_dir: Path, cookies_path: Path | None = None) -> 
     template = str(out_dir / f"{base_name}.%(ext)s")
     cmd = [
         "yt-dlp",
-        "-f", "bv*[ext=mp4]+ba[ext=m4a]/bv*+ba/b[ext=mp4]/b",
-        "-S", "res:1080,vcodec:h264,acodec:m4a",
+        "-f", "bv*+ba/b",
+        "-S", "res,fps,vbr,abr",
         "--merge-output-format", "mp4",
         "--no-playlist",
         "--no-mtime",

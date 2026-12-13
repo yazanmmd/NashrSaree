@@ -8,30 +8,30 @@ HF_SPACE_BASE = "https://r3gm-audio-separator.hf.space"
 
 def remove_music_keep_vocals(video_path: Path) -> Path:
     work_dir = video_path.parent
-    extracted_mp3 = work_dir / f"{video_path.stem}_src.mp3"
+    extracted_wav = work_dir / f"{video_path.stem}_src.wav"
     vocals_mp3 = work_dir / f"{video_path.stem}_vocals.mp3"
     clean_video = work_dir / f"{video_path.stem}_nomusic.mp4"
 
     try:
-        # 1. Extract audio to compact MP3
+        # 1. Extract audio to standard stereo PCM WAV
         proc = subprocess.run(
             [
                 "ffmpeg", "-y", "-i", str(video_path),
-                "-vn", "-ac", "2", "-ar", "44100", "-b:a", "128k",
-                str(extracted_mp3),
+                "-vn", "-ac", "2", "-ar", "44100", "-c:a", "pcm_s16le",
+                str(extracted_wav),
             ],
             capture_output=True,
             text=True,
             timeout=120,
         )
-        if proc.returncode != 0 or not extracted_mp3.exists():
+        if proc.returncode != 0 or not extracted_wav.exists():
             raise RuntimeError(f"فشل استخراج الصوت: {proc.stderr[-160:]}")
 
-        # 2. Upload MP3 to Gradio AI Vocal Separator
-        with open(extracted_mp3, "rb") as f:
+        # 2. Upload WAV to Gradio AI Vocal Separator
+        with open(extracted_wav, "rb") as f:
             up_resp = requests.post(
                 f"{HF_SPACE_BASE}/gradio_api/upload",
-                files={"files": (extracted_mp3.name, f, "audio/mpeg")},
+                files={"files": (extracted_wav.name, f, "audio/wav")},
                 headers={"User-Agent": "Mozilla/5.0"},
                 timeout=120,
             )
@@ -128,5 +128,5 @@ def remove_music_keep_vocals(video_path: Path) -> Path:
         clean_video.rename(video_path)
         return video_path
     finally:
-        extracted_mp3.unlink(missing_ok=True)
+        extracted_wav.unlink(missing_ok=True)
         vocals_mp3.unlink(missing_ok=True)

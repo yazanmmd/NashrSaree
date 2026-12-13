@@ -151,8 +151,8 @@ object VideoDownloader {
         }
 
         val request = YoutubeDLRequest(url).apply {
-            addOption("-f", "bv*[ext=mp4]+ba[ext=m4a]/bv*+ba/b[ext=mp4]/b")
-            addOption("-S", "res:1080,vcodec:h264,acodec:m4a")
+            addOption("-f", "bv*+ba/b")
+            addOption("-S", "res,fps,vbr,abr")
             addOption("--merge-output-format", "mp4")
             addOption("--no-playlist")
             addOption("--no-mtime")
